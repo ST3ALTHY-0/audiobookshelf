@@ -39,6 +39,7 @@ const CronManager = require('./managers/CronManager')
 const ApiCacheManager = require('./managers/ApiCacheManager')
 const BinaryManager = require('./managers/BinaryManager')
 const ShareManager = require('./managers/ShareManager')
+const PluginManager = require('./managers/PluginManager')
 const LibraryScanner = require('./scanner/LibraryScanner')
 
 //Import the main Passport and Express-Session library
@@ -203,6 +204,19 @@ class Server {
     await ShareManager.init()
     await this.backupManager.init()
     await RssFeedManager.init()
+
+    // Initialize plugins if enabled
+    if (process.env.ALLOW_PLUGINS === '1') {
+      Logger.info(`[Server] Experimental plugin support enabled`)
+      try {
+        await PluginManager.init()
+        Logger.info(`[Server] Plugin system initialized successfully`)
+      } catch (error) {
+        Logger.error(`[Server] Error initializing plugin system: ${error.message}`)
+        Logger.debug(`[Server] Plugin error stack trace:`, error)
+        // Continue server startup even if plugins fail to initialize
+      }
+    }
 
     const libraries = await Database.libraryModel.getAllWithFolders()
     await this.cronManager.init(libraries)
