@@ -1,0 +1,7 @@
+{
+  "id": "not-a-uuid",
+  "name": "invalid-plugin",
+  "version": "1.0.0",
+  "description": "Test plugin with invalid manifest",
+  "extensions": []
+}

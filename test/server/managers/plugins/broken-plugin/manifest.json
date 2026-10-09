@@ -1,0 +1,7 @@
+{
+  "id": "660e8400-e29b-41d4-a716-446655440111",
+  "name": "broken-plugin",
+  "version": "1.0.0",
+  "description": "Test plugin that fails during initialization",
+  "extensions": []
+}
