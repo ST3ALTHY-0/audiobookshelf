@@ -352,7 +352,7 @@ class Server {
 
     // Skip file upload parsing for internal-api routes (Next.js proxies read multipart bodies).
     router.use(
-      /^(?!\/internal-api).*/,
+      /^(?!\/internal-api|\/api\/plugins\/(?:packages|registry)\/inspect(?:[/?]|$)).*/,
       fileUpload({
         defCharset: 'utf8',
         defParamCharset: 'utf8',
@@ -441,6 +441,7 @@ class Server {
         '/library/:library/podcast/search',
         '/library/:library/podcast/latest',
         '/library/:library/podcast/download-queue',
+        '/config/plugins/:id',
         '/config/users/:id',
         '/config/users/:id/sessions',
         '/config/item-metadata-utils/:id',
@@ -575,6 +576,7 @@ class Server {
    */
   async stop() {
     Logger.info('=== Stopping Server ===')
+    await PluginManager.stop()
     Watcher.close()
     Logger.info('[Server] Watcher Closed')
     await SocketAuthority.close()

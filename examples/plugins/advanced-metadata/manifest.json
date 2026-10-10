@@ -1,0 +1,30 @@
+{
+  "id": "7ec3b81d-5492-4aac-9d59-a85e18f438ab",
+  "name": "advanced-metadata",
+  "version": "1.0.0",
+  "description": "Inspect audiobook metadata, audit missing fields and preview metadata cleanup.",
+  "config": {
+    "description": "Choose the audiobook metadata quality checks and report detail.",
+    "formFields": [
+      { "name": "requireIsbn", "label": "Require ISBN", "type": "checkbox", "default": false },
+      { "name": "includeDescription", "label": "Include description in reports", "type": "checkbox", "default": true },
+      { "name": "minimumDescriptionLength", "label": "Minimum description length", "type": "number", "default": 80, "min": 0, "max": 2000 },
+      { "name": "reportLabel", "label": "Report label", "type": "text", "required": true, "default": "Audiobook metadata" }
+    ]
+  },
+  "extensions": [
+    { "name": "inspect-metadata", "label": "Inspect audiobook metadata", "target": "item.detail.actions", "mediaTypes": ["book"], "restrictToAccountTypes": ["admin", "root"] },
+    {
+      "name": "audit-metadata",
+      "label": "Audit audiobook metadata",
+      "target": "item.detail.actions",
+      "mediaTypes": ["book"],
+      "restrictToAccountTypes": ["admin", "root"],
+      "prompt": {
+        "message": "Check this audiobook for missing or inconsistent metadata.",
+        "formFields": [ { "name": "checkNarrators", "label": "Check narrator credits", "type": "checkbox", "default": true } ]
+      }
+    },
+    { "name": "preview-cleanup", "label": "Preview metadata cleanup", "target": "item.detail.actions", "mediaTypes": ["book"], "restrictToAccountTypes": ["admin", "root"], "prompt": { "message": "Preview whitespace cleanup and duplicate removal. This preview does not save changes." } }
+  ]
+}

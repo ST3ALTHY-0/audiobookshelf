@@ -2,6 +2,24 @@
   "id": "550e8400-e29b-41d4-a716-446655440000",
   "name": "example-plugin",
   "version": "1.0.0",
-  "description": "Example test plugin",
-  "extensions": []
+  "description": "A small plugin for verifying configuration, item actions and cleanup.",
+  "config": {
+    "description": "Configure the message returned by the test action.",
+    "formFields": [
+      { "name": "message", "label": "Message", "type": "text", "required": true, "default": "Hello from the plugin" },
+      { "name": "includeTitle", "label": "Include title", "type": "checkbox", "default": true },
+      { "name": "limit", "label": "Character limit", "type": "number", "default": 120, "min": 1, "max": 500 }
+    ]
+  },
+  "extensions": [
+    {
+      "name": "test-action",
+      "label": "Test plugin action",
+      "target": "item.detail.actions",
+      "prompt": {
+        "message": "Run the test action for this item.",
+        "formFields": [ { "name": "fail", "label": "Demonstrate an action error", "type": "checkbox" } ]
+      }
+    }
+  ]
 }

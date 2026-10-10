@@ -7,7 +7,7 @@
  * @property {MigrationContext} context - an object containing the migration context.
  */
 
-const migrationVersion = '2.17.7'
+const migrationVersion = '2.37.2'
 const migrationName = `${migrationVersion}-add-plugins-table`
 const loggerPrefix = `[${migrationVersion} migration]`
 
@@ -46,7 +46,7 @@ async function up({ context: { queryInterface, logger } }) {
 }
 
 /**
- * This downward migration script drops the plugins table if it exists.
+ * This downward migration preserves the additive plugins table and user data.
  *
  * @param {MigrationOptions} options - an object containing the migration context.
  * @returns {Promise<void>} - A promise that resolves when the migration is complete.
@@ -55,12 +55,8 @@ async function down({ context: { queryInterface, logger } }) {
   // Downward migration script
   logger.info(`${loggerPrefix} DOWNGRADE BEGIN: ${migrationName}`)
 
-  if (await queryInterface.tableExists('plugins')) {
-    await queryInterface.dropTable('plugins')
-    logger.info(`${loggerPrefix} Table 'plugins' dropped`)
-  } else {
-    logger.info(`${loggerPrefix} Table 'plugins' does not exist`)
-  }
+  // Preserve plugin config/storage on downgrade. Older ABS ignores this additive table.
+  logger.info(`${loggerPrefix} Preserving plugins table for a future re-upgrade`)
 
   logger.info(`${loggerPrefix} DOWNGRADE END: ${migrationName}`)
 }

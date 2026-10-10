@@ -1,5 +1,6 @@
 <template>
   <div id="page-wrapper" class="bg-bg page overflow-hidden" :class="streamLibraryItem ? 'streaming' : ''">
+    <plugins-action-dialog v-if="selectedPluginAction" :action="selectedPluginAction" :item-id="libraryItemId" @close="selectedPluginAction = null" />
     <div id="item-page-wrapper" class="w-full h-full overflow-y-auto px-2 py-6 lg:p-8">
       <div class="flex flex-col lg:flex-row max-w-6xl mx-auto">
         <div class="w-full flex justify-center lg:block lg:w-52" style="min-width: 208px">
@@ -173,6 +174,7 @@ export default {
   },
   data() {
     return {
+      selectedPluginAction: null,
       resettingProgress: false,
       isProcessingReadUpdate: false,
       fetchingRSSFeed: false,
@@ -365,6 +367,15 @@ export default {
     showCollectionsButton() {
       return this.isBook && this.userCanUpdate
     },
+    pluginMenuItems() {
+      if (!this.userIsAdminOrUp || !this.$store.state.pluginsEnabled) return []
+      return this.$store.state.plugins.filter((plugin) => plugin.status === 'enabled').flatMap((plugin) =>
+        (plugin.manifest.extensions || []).filter((ext) => ext.target === 'item.detail.actions' &&
+          (!ext.mediaTypes?.length || ext.mediaTypes.includes(this.libraryItem.mediaType)) &&
+          (!ext.restrictToAccountTypes?.length || ext.restrictToAccountTypes.includes(this.$store.state.user.user.type)))
+          .map((extension) => ({ text: extension.label, action: 'plugin', data: { pluginId: plugin.id, extension } }))
+      )
+    },
     contextMenuItems() {
       const items = []
 
@@ -430,7 +441,7 @@ export default {
         })
       }
 
-      return items
+      return items.concat(this.pluginMenuItems)
     }
   },
   methods: {
@@ -757,7 +768,9 @@ export default {
       this.$store.commit('globals/setConfirmPrompt', payload)
     },
     contextMenuAction({ action, data }) {
-      if (action === 'collections') {
+      if (action === 'plugin') {
+        this.selectedPluginAction = data
+      } else if (action === 'collections') {
         this.$store.commit('setSelectedLibraryItem', this.libraryItem)
         this.$store.commit('globals/setShowCollectionsModal', true)
       } else if (action === 'playlists') {
@@ -781,6 +794,9 @@ export default {
   },
   mounted() {
     this.checkDescriptionClamped()
+    if (this.userIsAdminOrUp && this.$store.state.pluginsEnabled) {
+      this.$store.dispatch('fetchPlugins').catch(() => this.$toast.error('Unable to load plugin actions. Reload to try again.'))
+    }
 
     this.episodeDownloadsQueued = this.libraryItem.episodeDownloadsQueued || []
     this.episodesDownloading = this.libraryItem.episodesDownloading || []

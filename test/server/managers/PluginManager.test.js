@@ -11,9 +11,11 @@ const Path = require('path')
 const assert = require('assert')
 
 // Mock global.MetadataPath for testing
-global.MetadataPath = Path.join(__dirname, 'plugins')
+const previousMetadataPath = global.MetadataPath
 
 describe('PluginManager', () => {
+  before(() => { global.MetadataPath = Path.join(__dirname, 'plugins') })
+  after(() => { global.MetadataPath = previousMetadataPath })
   let PluginManager
 
   beforeEach(() => {

@@ -36,6 +36,8 @@ const ShareController = require('../controllers/ShareController')
 const StatsController = require('../controllers/StatsController')
 const ApiKeyController = require('../controllers/ApiKeyController')
 const PluginController = require('../controllers/PluginController')
+const PluginRegistryController = require('../controllers/PluginRegistryController')
+const PluginPackageController = require('../controllers/PluginPackageController')
 
 class ApiRouter {
   constructor(Server) {
@@ -361,7 +363,19 @@ class ApiRouter {
     this.router.post('/watcher/update', MiscController.updateWatchedPath.bind(this))
     this.router.get('/logger-data', MiscController.getLoggerData.bind(this))
 
-    // Plugin routes (admin only)
+    // Package uploads are parsed only after admin/feature authorization.
+    this.router.get('/plugins/registry', PluginRegistryController.authorize, PluginRegistryController.browse)
+    this.router.post('/plugins/registry/inspect', PluginRegistryController.authorize, PluginRegistryController.inspect)
+    this.router.post('/plugins/packages/inspect', PluginPackageController.authorize, PluginPackageController.reserve, PluginPackageController.rawUpload, PluginPackageController.uploadError, PluginPackageController.inspect)
+    this.router.post('/plugins/packages/:token/commit', PluginPackageController.authorize, PluginPackageController.commit)
+    this.router.delete('/plugins/packages/:token', PluginPackageController.authorize, PluginPackageController.cancel)
+    this.router.post('/plugins/:id/rollback/inspect', PluginPackageController.authorize, PluginPackageController.rollback)
+    this.router.delete('/plugins/:id', PluginPackageController.authorize, PluginPackageController.uninstall)
+
+    // Plugin routes (feature-gated, admin only)
+    this.router.get('/plugins', PluginController.middleware.bind(this), PluginController.list.bind(this))
+    this.router.post('/plugins/:id/enabled', PluginController.middleware.bind(this), PluginController.setEnabled.bind(this))
+    this.router.post('/plugins/:id/restart', PluginController.middleware.bind(this), PluginController.restart.bind(this))
     this.router.get('/plugins/:id/config', PluginController.middleware.bind(this), PluginController.getConfig.bind(this))
     this.router.post('/plugins/:id/action', PluginController.middleware.bind(this), PluginController.handleAction.bind(this))
     this.router.post('/plugins/:id/config', PluginController.middleware.bind(this), PluginController.handleConfigSave.bind(this))

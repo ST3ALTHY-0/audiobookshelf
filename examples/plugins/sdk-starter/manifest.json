@@ -1,0 +1,16 @@
+{
+  "id": "b3248602-7729-488b-b631-b54f73c94c2d",
+  "name": "sdk-starter",
+  "version": "1.0.0",
+  "apiVersion": "1",
+  "permissions": ["library.read", "items.read", "metadata.read", "metadata.write", "progress.read", "events.subscribe", "storage.read", "storage.write", "jobs.schedule", "ui.actions"],
+  "description": "A cloneable SDK v1 example with metadata reading, explicit metadata editing, events, jobs and private storage.",
+  "config": {
+    "description": "Configure the report label. Metadata edits require an explicit action.",
+    "formFields": [{ "name": "reportLabel", "label": "Report label", "type": "text", "required": true, "default": "SDK report" }]
+  },
+  "extensions": [
+    { "name": "inspect", "label": "SDK: Inspect audiobook", "target": "item.detail.actions", "mediaTypes": ["book"] },
+    { "name": "set-subtitle", "label": "SDK: Set audiobook subtitle", "target": "item.detail.actions", "mediaTypes": ["book"], "prompt": { "message": "Save a new subtitle to this audiobook’s metadata.", "formFields": [{ "name": "subtitle", "label": "New subtitle", "type": "text", "required": true }] } }
+  ]
+}

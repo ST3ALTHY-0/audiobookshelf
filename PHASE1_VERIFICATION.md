@@ -1,3 +1,7 @@
+> Phase 4 migration update: the inherited v2.17.7 migration is superseded by v2.37.2 for the local SDK preview. See [Phase 4 status](PHASE4_STATUS.md) for alignment and upgrade/downgrade test evidence. Historical notes below describe the earlier implementation.
+
+> Historical report, superseded by PHASE1_STATUS.md and PHASE2_STATUS.md. The completion checkmarks below are not verified evidence. In-process exception handling is not sandboxing or full failure isolation.
+
 # Phase 1 Implementation Verification - Backend Compatibility
 
 ## Database Layer ✓

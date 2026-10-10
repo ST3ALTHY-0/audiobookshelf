@@ -1,39 +1,27 @@
-/**
- * Example working test plugin
- */
+const { EventEmitter } = require('events')
+const events = new EventEmitter()
+const metrics = { initializations: 0, disposals: 0, ticks: 0 }
 
-/**
- * Plugin initialization function
- * @param {import('../../../server/managers/PluginManager').PluginContext} context
- */
 async function init(context) {
-  context.Logger.info('[ExamplePlugin] Initialized successfully')
+  metrics.initializations++
+  const listener = () => { metrics.ticks++ }
+  events.on('tick', listener)
+  context.onDispose(() => { events.off('tick', listener); metrics.disposals++ })
+  const interval = setInterval(() => events.emit('tick'), 100)
+  context.onDispose(() => clearInterval(interval))
 }
 
-/**
- * Plugin action handler
- * @param {import('../../../server/managers/PluginManager').PluginContext} context
- * @param {string} actionName
- * @param {string} target
- * @param {Object} data
- */
 async function onAction(context, actionName, target, data) {
-  context.Logger.info('[ExamplePlugin] Action called', { actionName, target, data })
-  return { success: true }
+  if (data.promptData?.fail) throw new Error('Requested demonstration error')
+  const config = context.pluginInstance.config || {}
+  return { message: config.message || 'Hello from the plugin' }
 }
 
-/**
- * Plugin config save handler
- * @param {import('../../../server/managers/PluginManager').PluginContext} context
- * @param {Object} config
- */
 async function onConfigSave(context, config) {
-  context.Logger.info('[ExamplePlugin] Config saved', { config })
-  return { success: true }
+  if (typeof config.message !== 'string' || !config.message.trim()) return { error: 'Message is required' }
+  if (typeof config.includeTitle !== 'boolean') return { error: 'Include title must be a boolean' }
+  if (!Number.isFinite(config.limit) || config.limit < 1 || config.limit > 500) return { error: 'Character limit must be between 1 and 500' }
+  return { config: { message: config.message.trim(), includeTitle: config.includeTitle, limit: config.limit } }
 }
 
-module.exports = {
-  init,
-  onAction,
-  onConfigSave
-}
+module.exports = { init, onAction, onConfigSave, events, metrics }

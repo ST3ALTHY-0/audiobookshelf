@@ -6,7 +6,10 @@
  * Plugin initialization function that throws an error
  * @param {import('../../../server/managers/PluginManager').PluginContext} context
  */
+let disposed = false
+
 async function init(context) {
+  context.onDispose(() => { disposed = true })
   context.Logger.info('[BrokenPlugin] Starting initialization...')
   throw new Error('Intentional initialization failure for testing')
 }
@@ -24,5 +27,6 @@ async function onAction(context, actionName, target, data) {
 
 module.exports = {
   init,
-  onAction
+  onAction,
+  wasDisposed: () => disposed
 }

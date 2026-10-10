@@ -7,7 +7,11 @@ const ShareManager = require('../managers/ShareManager')
 const RssFeedManager = require('../managers/RssFeedManager')
 const PodcastManager = require('../managers/PodcastManager')
 const fsExtra = require('../libs/fsExtra')
-const { isUUID, parseSemverStrict } = require('../utils')
+const { isUUID } = require('../utils')
+const semver = require('semver')
+const SDK = require('../plugins/PluginSDK')
+const Runtimes = require('../plugins/runtime')
+const { PluginError, reportError } = require('../plugins/PluginError')
 
 /**
  * @typedef PluginContext
@@ -19,6 +23,7 @@ const { isUUID, parseSemverStrict } = require('../utils')
  * @property {import('../managers/ShareManager')} ShareManager
  * @property {import('../managers/RssFeedManager')} RssFeedManager
  * @property {import('../managers/PodcastManager')} PodcastManager
+ * @property {Function} onDispose
  */
 
 /**
@@ -37,12 +42,17 @@ class PluginManager {
     this.plugins = []
   }
 
+  get packageManager() {
+    if (!this._packages) this._packages = new (require('../plugins/PluginPackages'))(this, Database)
+    return this._packages
+  }
+
   get pluginMetadataPath() {
     return Path.posix.join(global.MetadataPath, 'plugins')
   }
 
   get pluginManifests() {
-    return this.plugins.map((plugin) => plugin.manifest)
+    return this.plugins.filter((plugin) => plugin.status === 'enabled').map((plugin) => plugin.manifest)
   }
 
   /**
@@ -50,8 +60,12 @@ class PluginManager {
    * @param {import('../models/Plugin')} pluginInstance
    * @returns {PluginContext}
    */
-  getPluginContext(pluginInstance) {
-    return {
+  getPluginContext(pluginInstance, actor = null) {
+    const plugin = this.getPluginDataById(pluginInstance.id)
+    const context = SDK.createContext(plugin, plugin.runtime, actor)
+    if (plugin.manifest.apiVersion === SDK.API_VERSION) return context
+    return SDK.aliasContext(context, {
+      ...context,
       Logger,
       Database,
       SocketAuthority,
@@ -59,8 +73,9 @@ class PluginManager {
       pluginInstance,
       ShareManager,
       RssFeedManager,
-      PodcastManager
-    }
+      PodcastManager,
+      onDispose: context.lifecycle.onCleanup
+    })
   }
 
   /**
@@ -81,10 +96,17 @@ class PluginManager {
   validateManifest(manifest, pluginPath) {
     const errors = []
 
-    if (!manifest || typeof manifest !== 'object') {
+    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
       errors.push('Manifest is not an object')
       return errors
     }
+
+    if (manifest.apiVersion !== undefined && manifest.apiVersion !== SDK.API_VERSION) errors.push(`Unsupported apiVersion ${manifest.apiVersion}; supported: ${SDK.API_VERSION}`)
+    if (manifest.apiVersion !== undefined && !Array.isArray(manifest.permissions)) errors.push('SDK manifests require a permissions array')
+    if (manifest.permissions !== undefined && (!Array.isArray(manifest.permissions) || manifest.permissions.some((permission) => !SDK.PERMISSIONS.includes(permission)))) errors.push('Unknown SDK permission')
+
+    if (manifest.runtime !== undefined && !['in-process', 'process', 'container', 'sandbox'].includes(manifest.runtime)) errors.push('Unknown plugin runtime')
+    if (manifest.runtime && manifest.runtime !== 'in-process' && manifest.apiVersion !== SDK.API_VERSION) errors.push('Process/container runtimes require SDK v1')
 
     // Validate id (UUID)
     if (!manifest.id) {
@@ -101,10 +123,36 @@ class PluginManager {
     // Validate version (semver)
     if (!manifest.version) {
       errors.push('Manifest missing required field: version')
-    } else if (!parseSemverStrict(manifest.version)) {
+    } else if (typeof manifest.version !== 'string' || !semver.valid(manifest.version)) {
       errors.push(`Invalid plugin version: "${manifest.version}" is not valid semver`)
     }
 
+    const validateFields = (fields) => {
+      if (!Array.isArray(fields)) return errors.push('formFields must be an array')
+      const names = new Set()
+      for (const field of fields) {
+        if (!field || !/^[a-zA-Z][a-zA-Z0-9_]*$/.test(field.name) || names.has(field.name)) {
+          errors.push('Form field names must be unique identifiers')
+        }
+        names.add(field?.name)
+        if (!['text', 'password', 'url', 'number', 'checkbox'].includes(field?.type)) errors.push('Unsupported form field type')
+        if (typeof field?.label !== 'string') errors.push('Form fields require a label')
+      }
+    }
+    if (manifest.config?.formFields) validateFields(manifest.config.formFields)
+    if (manifest.extensions !== undefined && !Array.isArray(manifest.extensions)) {
+      errors.push('extensions must be an array')
+    } else {
+      const names = new Set()
+      for (const extension of manifest.extensions || []) {
+        if (!extension || typeof extension.name !== 'string' || !extension.name || names.has(extension.name)) errors.push('Extension names must be unique strings')
+        names.add(extension?.name)
+        if (extension?.target !== 'item.detail.actions' || typeof extension?.label !== 'string') errors.push('Unsupported extension target or missing label')
+        if (extension?.mediaTypes !== undefined && (!Array.isArray(extension.mediaTypes) || extension.mediaTypes.some((type) => !['book', 'podcast'].includes(type)))) errors.push('Invalid mediaTypes restriction')
+        if (extension?.restrictToAccountTypes !== undefined && (!Array.isArray(extension.restrictToAccountTypes) || extension.restrictToAccountTypes.some((type) => !['root', 'admin', 'user', 'guest'].includes(type)))) errors.push('Invalid account restriction')
+        if (extension?.prompt?.formFields) validateFields(extension.prompt.formFields)
+      }
+    }
     return errors
   }
 
@@ -159,25 +207,15 @@ class PluginManager {
         return null
       }
 
-      let pluginContents = null
-      try {
-        pluginContents = require(Path.join(pluginPath, indexFile.name))
-      } catch (error) {
-        Logger.error(`[PluginManager] Error loading plugin ${pluginPath}: ${error.message}`)
-        return null
-      }
-
-      if (typeof pluginContents.init !== 'function') {
-        Logger.error(`[PluginManager] Plugin ${pluginPath} does not have an init function`)
-        return null
-      }
-
+      // Discovery reads data only. Do not execute disabled plugin modules.
       return {
         id: manifestJson.id,
         manifest: manifestJson,
-        init: pluginContents.init,
-        onAction: pluginContents.onAction,
-        onConfigSave: pluginContents.onConfigSave
+        entryPath: Path.resolve(pluginPath, indexFile.name),
+        status: 'disabled',
+        error: null,
+        cleanups: [],
+        queue: Promise.resolve()
       }
     } catch (error) {
       Logger.error(`[PluginManager] Unexpected error loading plugin ${pluginPath}: ${error.message}`)
@@ -233,6 +271,13 @@ class PluginManager {
         }
       }
 
+      const ids = new Set()
+      for (let i = 0; i < pluginsFound.length; i++) {
+        if (ids.has(pluginsFound[i].id)) {
+          Logger.error(`[PluginManager] Duplicate plugin ID ${pluginsFound[i].id}; ignoring later directory`)
+          pluginsFound.splice(i--, 1)
+        } else ids.add(pluginsFound[i].id)
+      }
       const existingPlugins = await Database.pluginModel.findAll()
 
       // Add new plugins or update existing plugins
@@ -276,97 +321,253 @@ class PluginManager {
     }
   }
 
-  /**
-   * Load and initialize all plugins
-   * Plugin init errors are caught and logged but do not crash server
-   * @returns {Promise<void>}
-   */
-  async init() {
-    try {
-      await this.loadPlugins()
+  async listPlugins() {
+    const records = await Database.pluginModel.findAll()
+    return records.map((record) => {
+      const plugin = this.getPluginDataById(record.id)
+      return {
+        id: record.id,
+        manifest: plugin?.manifest || { id: record.id, name: record.name, version: record.version },
+        status: plugin?.status || 'missing',
+        enabled: plugin?.desiredEnabled ?? record.extraData?.enabled === true,
+        error: plugin?.error || null,
+        errorInfo: plugin?.lastError || null,
+        apiVersion: plugin?.manifest.apiVersion || 'legacy',
+        package: { managed: record.extraData?.package?.managed === true, approved: record.extraData?.package?.approved === true, approvedPermissions: record.extraData?.package?.permissions || [], manageable: this.packageManager.canManage(plugin), retained: record.extraData?.package?.removed === true, canRollback: !!record.extraData?.package?.rollbackToken },
+        health: plugin ? { ...(plugin.execution?.health() || { runtime: Runtimes.selection(plugin), state: 'stopped', securityIsolation: false }), restartAttempts: plugin.restartAttempts || 0, nextRestartAt: plugin.nextRestartAt || null } : null
+      }
+    })
+  }
 
-      for (const plugin of this.plugins) {
-        try {
-          Logger.info(`[PluginManager] Initializing plugin "${plugin.manifest.name}" v${plugin.manifest.version}`)
-          await plugin.init(this.getPluginContext(plugin.instance))
-          Logger.info(`[PluginManager] Successfully initialized plugin "${plugin.manifest.name}"`)
-        } catch (error) {
-          Logger.error(`[PluginManager] Error initializing plugin "${plugin.manifest.name}": ${error.message}`)
-          Logger.debug(`[PluginManager] Plugin init stack trace:`, error)
+  // Serialize callbacks and lifecycle changes so disable drains active operations.
+  enqueue(plugin, operation) {
+    const result = plugin.queue.then(operation)
+    plugin.queue = result.catch(() => {})
+    return result
+  }
+
+  async cleanup(plugin) {
+    const errors = []
+    if (plugin.runtime) plugin.runtime.closing = true
+    if (plugin.onDisable && !plugin.execution?.dead) {
+      try { await plugin.onDisable(this.getPluginContext(plugin.instance)) }
+      catch (error) { if (!plugin.execution?.dead || !['process', 'sandbox'].includes(plugin.execution.kind)) errors.push(error.message) }
+    }
+    if (plugin.shutdown && !plugin.execution?.dead) {
+      try { await plugin.shutdown(this.getPluginContext(plugin.instance)) }
+      catch (error) { if (!plugin.execution?.dead || !['process', 'sandbox'].includes(plugin.execution.kind)) errors.push(error.message) }
+    }
+    if (['process', 'sandbox'].includes(plugin.execution?.kind) && !plugin.execution.dead) {
+      try { await plugin.execution.invoke('dispose', this.getPluginContext(plugin.instance)) }
+      catch (error) { if (!plugin.execution.dead) errors.push(error.message) }
+    }
+    if (plugin.runtime) await Promise.allSettled([...plugin.runtime.pending])
+    for (const cleanup of plugin.cleanups.splice(0).reverse()) {
+      try { await cleanup() }
+      catch (error) { errors.push(error.message) }
+    }
+    if (plugin.execution) {
+      try { await plugin.execution.stop() } catch (error) { errors.push(error.message) }
+    }
+    if (plugin.runtime) plugin.runtime.active = false
+    plugin.onDisable = null
+    plugin.shutdown = null
+    if (errors.length) {
+      plugin.cleanupFailed = true
+      throw new PluginError('CLEANUP_FAILED', `Cleanup failed: ${errors.join('; ')}. Restart ABS before enabling again.`)
+    }
+  }
+
+  async setEnabled(plugin, enabled, persist = true, packageOperation = false) {
+    if (plugin.packageBusy && !packageOperation) return { error: 'Plugin package operation is in progress', code: 'PACKAGE_BUSY' }
+    if (enabled && process.env.ALLOW_PLUGINS !== '1') return { error: 'Plugins are globally disabled', code: 'FEATURE_DISABLED' }
+    plugin.desiredEnabled = enabled
+    if (!enabled) { this.cancelRecovery(plugin); plugin.restartAttempts = 0 }
+    return this.enqueue(plugin, async () => {
+      if (enabled && plugin.cleanupFailed) return plugin.lastError || { error: plugin.error, code: 'CLEANUP_FAILED' }
+      if (enabled && plugin.status === 'enabled') return true
+      if (!enabled) {
+        plugin.status = 'disabling'
+        let failure
+        try { await SDK.persist(plugin, { extraData: { enabled: false } }) }
+        catch (error) { failure = error }
+        // Stop resources even if persisting disabled intent fails.
+        try { await this.cleanup(plugin) }
+        catch (error) { failure = error }
+        if (failure) {
+          plugin.status = 'error'
+          plugin.error = failure.message
+          plugin.lastError = reportError(failure)
+          return plugin.lastError
         }
+        plugin.status = 'disabled'
+        plugin.error = null
+        plugin.lastError = null
+        return true
       }
+      plugin.status = 'enabling'
+      plugin.error = null
+      plugin.lastError = null
+      let queuedCallbacks = 0
+      plugin.runtime = SDK.createRuntime(plugin, (callback) => {
+        if (queuedCallbacks >= 128) {
+          const error = new PluginError('RESOURCE_LIMIT', 'Plugin background callback queue exceeded')
+          if (['process', 'sandbox'].includes(plugin.execution?.kind)) plugin.execution.fail(error)
+          return Promise.reject(error)
+        }
+        queuedCallbacks++
+        return this.enqueue(plugin, async () => {
+          if (plugin.status === 'enabled' && plugin.runtime.active) return callback()
+        }).finally(() => { queuedCallbacks-- })
+      })
+      try {
+        await this.packageManager.verify(plugin)
+        let execution
+        execution = Runtimes.create(plugin, { ...this.executionOptions, onFailure: error => this.runtimeFailed(plugin, execution, error) })
+        plugin.execution = execution
+        const contents = await execution.start()
+        if (plugin.manifest.apiVersion === undefined) Logger.warn(`[PluginManager] ${plugin.manifest.name} uses the legacy internal context; migrate to SDK v1`)
+        plugin.shutdown = contents.shutdown
+        plugin.onDisable = contents.onDisable
+        plugin.onAction = contents.onAction
+        plugin.onConfigSave = contents.onConfigSave
+        const result = await contents.init(this.getPluginContext(plugin.instance))
+        if (result === false || result?.error) throw new Error(result?.error || 'Plugin initialization rejected')
+        if (contents.onEnable) {
+          const enabledResult = await contents.onEnable(this.getPluginContext(plugin.instance))
+          if (enabledResult === false || enabledResult?.error) throw new PluginError('PLUGIN_REJECTED', enabledResult?.error || 'Plugin enable rejected')
+        }
+        if (persist) await SDK.persist(plugin, { extraData: { enabled: true } })
+        plugin.status = 'enabled'
+        if (['process', 'sandbox'].includes(plugin.execution.kind)) {
+          clearTimeout(plugin.stableTimer)
+          plugin.stableTimer = setTimeout(() => { plugin.restartAttempts = 0 }, this.recoveryOptions?.stableMs || 60000)
+          plugin.stableTimer.unref()
+        }
+        return true
+      } catch (error) {
+        try { await this.cleanup(plugin) }
+        catch (cleanupError) { error = cleanupError }
+        plugin.status = 'error'
+        plugin.error = error.message
+        Logger.error(`[PluginManager] Initialization failed for ${plugin.manifest.name}: ${error.message}`)
+        plugin.lastError = reportError(error)
+        return plugin.lastError
+      }
+    })
+  }
 
-      Logger.info(`[PluginManager] Plugin initialization complete (${this.plugins.length} plugin(s) loaded)`)
-    } catch (error) {
-      Logger.error(`[PluginManager] Critical error during plugin initialization: ${error.message}`)
-      Logger.debug(`[PluginManager] Stack trace:`, error)
-      this.plugins = []
+  cancelRecovery(plugin) {
+    clearTimeout(plugin.restartTimer)
+    clearTimeout(plugin.stableTimer)
+    plugin.nextRestartAt = null
+  }
+
+  runtimeFailed(plugin, execution, error) {
+    if (plugin.execution !== execution) return
+    plugin.status = 'error'
+    plugin.error = error.message
+    plugin.lastError = reportError(error)
+    if (plugin.runtime) { plugin.runtime.active = false; plugin.runtime.closing = true }
+    Logger.error(`[Plugin:${plugin.manifest.name}/${plugin.id}] Worker failed`, plugin.lastError)
+    this.enqueue(plugin, async () => {
+      try { await this.cleanup(plugin) } catch (cleanupError) { plugin.lastError = reportError(cleanupError); return }
+      if (!plugin.desiredEnabled || plugin.packageBusy || process.env.ALLOW_PLUGINS !== '1') return
+      const { attempts = 3, baseMs = 1000, maxMs = 30000 } = this.recoveryOptions || {}
+      if ((plugin.restartAttempts || 0) >= attempts) {
+        plugin.lastError = { error: 'Plugin automatic restart budget exhausted; disable and enable to retry', code: 'RESTART_EXHAUSTED' }
+        plugin.error = plugin.lastError.error
+        return
+      }
+      const delay = Math.min(maxMs, baseMs * 2 ** (plugin.restartAttempts || 0))
+      plugin.restartAttempts = (plugin.restartAttempts || 0) + 1
+      plugin.nextRestartAt = new Date(Date.now() + delay).toISOString()
+      Logger.warn(`[Plugin:${plugin.manifest.name}/${plugin.id}] Scheduling worker restart`, { attempt: plugin.restartAttempts, delayMs: delay })
+      plugin.restartTimer = setTimeout(() => {
+        plugin.nextRestartAt = null
+        if (plugin.desiredEnabled && process.env.ALLOW_PLUGINS === '1') this.setEnabled(plugin, true).catch(error => { plugin.lastError = reportError(error) })
+      }, delay)
+      plugin.restartTimer.unref()
+    }).catch(error => { plugin.lastError = reportError(error) })
+  }
+
+  async restart(plugin) {
+    const disabled = await this.setEnabled(plugin, false)
+    if (disabled !== true) return disabled
+    plugin.restartAttempts = 0
+    return this.setEnabled(plugin, true)
+  }
+
+  async init() {
+    if (process.env.ALLOW_PLUGINS !== '1') return
+    if (process.env.ABS_PLUGIN_SANDBOX === '1') {
+      const SandboxRuntime = require('../plugins/runtime/SandboxRuntime')
+      SandboxRuntime.recoveryError = null
+      try { await SandboxRuntime.reap() } catch (error) { SandboxRuntime.recoveryError = error.message; Logger.error(`[PluginManager] Sandbox recovery failed: ${error.message}`) }
+    }
+    try { await this.packageManager.start() } catch (error) { Logger.error(`[PluginManager] Package recovery failed: ${error.message}`); this.plugins = []; return }
+    await this.loadPlugins()
+    for (const plugin of this.plugins) {
+      if (plugin.instance.extraData?.enabled === true) await this.setEnabled(plugin, true, false)
     }
   }
 
-  /**
-   * Call plugin action with error handling
-   * @param {PluginData} plugin
-   * @param {string} actionName
-   * @param {string} target
-   * @param {Object} data
-   * @returns {Promise<boolean|{error:string}>}
-   */
-  async onAction(plugin, actionName, target, data) {
-    try {
-      if (!plugin.onAction) {
-        const error = `onAction not implemented for plugin "${plugin.manifest.name}"`
-        Logger.error(`[PluginManager] ${error}`)
-        return { error }
-      }
-
-      const pluginExtension = plugin.manifest.extensions?.find((extension) => extension.name === actionName)
-      if (!pluginExtension) {
-        const error = `Extension "${actionName}" not found for plugin "${plugin.manifest.name}"`
-        Logger.error(`[PluginManager] ${error}`)
-        return { error }
-      }
-
-      Logger.info(`[PluginManager] Calling onAction for plugin "${plugin.manifest.name}" action "${actionName}" target "${target}"`)
-      const result = await plugin.onAction(this.getPluginContext(plugin.instance), actionName, target, data)
-      return result || true
-    } catch (error) {
-      const errorMsg = `Error executing action "${actionName}" for plugin "${plugin.manifest.name}": ${error.message}`
-      Logger.error(`[PluginManager] ${errorMsg}`)
-      Logger.debug(`[PluginManager] Action error stack trace:`, error)
-      return { error: errorMsg }
+  async stop() {
+    if (this._packages) await this._packages.stop()
+    for (const plugin of this.plugins) {
+      plugin.desiredEnabled = false
+      this.cancelRecovery(plugin)
+      await this.enqueue(plugin, async () => {
+        plugin.status = 'disabled'
+        try { await this.cleanup(plugin) }
+        catch (error) { Logger.error(`[PluginManager] ${error.message}`) }
+      })
     }
   }
 
-  /**
-   * Call plugin config save with error handling
-   * @param {PluginData} plugin
-   * @param {Object} config
-   * @returns {Promise<boolean|{error:string}>}
-   */
-  async onConfigSave(plugin, config) {
-    try {
-      if (!plugin.onConfigSave) {
-        const error = `onConfigSave not implemented for plugin "${plugin.manifest.name}"`
-        Logger.error(`[PluginManager] ${error}`)
-        return { error }
+  async onAction(plugin, actionName, target, data, actor = null) {
+    if (plugin.packageBusy) return { error: 'Plugin package operation is in progress', code: 'PACKAGE_BUSY' }
+    return this.enqueue(plugin, async () => {
+      if (plugin.status !== 'enabled') return { error: 'Plugin is not enabled' }
+      if (plugin.instance.extraData?.package?.registry) {
+        try { await require('../plugins/PluginRegistry').assertNotRevoked(plugin.instance.extraData.package.registry) } catch (error) { return reportError(error) }
       }
+      const extension = plugin.manifest.extensions?.find((ext) => ext.name === actionName && ext.target === target)
+      if (!extension) return { error: 'Unknown action or target' }
+      if (typeof plugin.onAction !== 'function') return { error: 'Plugin does not implement actions' }
+      const context = this.getPluginContext(plugin.instance, actor)
+      try {
+        const result = await plugin.onAction(context, actionName, target, data)
+        if (result === false) return { error: 'Plugin action rejected', code: 'PLUGIN_REJECTED' }
+        if (result?.error) return reportError(result, 'PLUGIN_REJECTED')
+        return result ?? true
+      } catch (error) {
+        Logger.error(`[PluginManager] Action failed for ${plugin.manifest.name}: ${error.message}`)
+        plugin.lastError = reportError(error)
+        return plugin.lastError
+      } finally { SDK.revokeContext(context) }
+    })
+  }
 
-      Logger.info(`[PluginManager] Saving config for plugin "${plugin.manifest.name}"`)
-      const result = await plugin.onConfigSave(this.getPluginContext(plugin.instance), config)
-      
-      // Update the database record with the new config
-      if (plugin.instance) {
-        await plugin.instance.update({ config })
-      }
-      
-      return result || true
-    } catch (error) {
-      const errorMsg = `Error saving config for plugin "${plugin.manifest.name}": ${error.message}`
-      Logger.error(`[PluginManager] ${errorMsg}`)
-      Logger.debug(`[PluginManager] Config save error stack trace:`, error)
-      return { error: errorMsg }
-    }
+  async onConfigSave(plugin, config, actor = null, packageOperation = false) {
+    if (plugin.packageBusy && !packageOperation) return { error: 'Plugin package operation is in progress', code: 'PACKAGE_BUSY' }
+    return this.enqueue(plugin, async () => {
+      if (plugin.status !== 'enabled') return { error: 'Enable the plugin before saving configuration' }
+      const context = this.getPluginContext(plugin.instance, actor)
+      try {
+        // Callbacks validate and may return a normalized config. The manager persists it.
+        const result = typeof plugin.onConfigSave === 'function'
+          ? await plugin.onConfigSave(context, config)
+          : true
+        if (result === false || result?.error) return reportError(result || { error: 'Plugin configuration rejected' }, 'PLUGIN_REJECTED')
+        await SDK.persist(plugin, { config: SDK.object(result?.config ?? config) })
+        return true
+      } catch (error) {
+        Logger.error(`[PluginManager] Configuration failed for ${plugin.manifest.name}: ${error.message}`)
+        plugin.lastError = reportError(error)
+        return plugin.lastError
+      } finally { SDK.revokeContext(context) }
+    })
   }
 }
 

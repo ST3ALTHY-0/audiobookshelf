@@ -28,7 +28,10 @@ export const state = () => ({
   openModal: null,
   innerModalOpen: false,
   lastBookshelfScrollData: {},
-  routerBasePath: '/'
+  routerBasePath: '/',
+  pluginsEnabled: false,
+  pluginSandbox: null,
+  plugins: []
 })
 
 export const getters = {
@@ -65,6 +68,21 @@ export const getters = {
 }
 
 export const actions = {
+  async fetchPlugins({ commit, state, rootGetters }) {
+    if (!state.pluginsEnabled || !rootGetters['user/getIsAdminOrUp']) {
+      commit('setPlugins', [])
+      return []
+    }
+    try {
+      const response = await this.$axios.$get('/api/plugins')
+      commit('setPlugins', response.plugins)
+      commit('setPluginSandbox', response.sandbox || null)
+      return response.plugins
+    } catch (error) {
+      commit('setPlugins', [])
+      throw error
+    }
+  },
   updateServerSettings({ commit }, payload) {
     const updatePayload = {
       ...payload
@@ -128,6 +146,14 @@ export const actions = {
 }
 
 export const mutations = {
+  setPluginsEnabled(state, enabled) {
+    state.pluginsEnabled = enabled === true
+    state.plugins = []
+  },
+  setPluginSandbox(state, status) { state.pluginSandbox = status },
+  setPlugins(state, plugins) {
+    state.plugins = plugins || []
+  },
   setRouterBasePath(state, rbp) {
     state.routerBasePath = rbp
   },

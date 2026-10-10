@@ -100,6 +100,7 @@ class Auth {
       userDefaultLibraryId: user.getDefaultLibraryId(libraryIds),
       serverSettings: Database.serverSettings.toJSONForBrowser(),
       ereaderDevices: Database.emailSettings.getEReaderDevices(user),
+      pluginsEnabled: process.env.ALLOW_PLUGINS === '1' && user.isAdminOrUp,
       Source: global.Source
     }
   }

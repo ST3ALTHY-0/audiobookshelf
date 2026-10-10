@@ -1,116 +1,15 @@
-# AudioBookshelf Plugin System - Phase 1 Complete
+> Phase 4 migration update: the inherited v2.17.7 migration is superseded by v2.37.2 for the local SDK preview. See [Phase 4 status](PHASE4_STATUS.md) for alignment and upgrade/downgrade test evidence. Historical notes below describe the earlier implementation.
 
-## Status: ✅ READY FOR FRONTEND INTEGRATION
+# Phase 1 backend: audited status
 
-Phase 1 Backend Compatibility has been fully implemented and tested.
+The original Phase 1 completion report overstated verification. The branch is based on local Audiobookshelf v2.37.1, not v2.17.6. Phase 2 discovered that `parseSemverStrict` was absent from the modern utility module; manifest validation now uses the installed semver library.
 
-## What's Included
+Phase 2 also corrects rejected configuration persistence and false action results, adds administrator discovery and lifecycle endpoints, and prevents failed initialization from advertising usable actions.
 
-### Core Implementation
-- ✅ Plugin Model (Database)
-- ✅ PluginManager (Orchestration)
-- ✅ PluginController (API)
-- ✅ Database Migration (v2.17.7)
-- ✅ Server Integration (Init with error handling)
-- ✅ API Routes (Admin-protected endpoints)
+Plugin execution remains inside the ABS Node.js process. Catching callback errors is **not isolation**: blocking the event loop, exhausting memory, unhandled background failures, and direct mutation of internal data remain possible. Only install explicitly trusted code. Public distribution and sandboxing are separate milestones.
 
-### Features Implemented
-- ✅ Plugin Discovery (/metadata/plugins/)
-- ✅ Manifest Validation (UUID, Semver, Directory Name)
-- ✅ Error Isolation (No cascade failures)
-- ✅ Admin-Only Access Control
-- ✅ Config Persistence (Database)
-- ✅ Development Support (DEV_PLUGINS_PATH)
-- ✅ Missing Plugin Tracking (isMissing flag)
+New plugins are disabled by default. Enabled state is stored in the existing `extraData.enabled` JSON field. Discovery does not require disabled modules. Enable calls `init`; disable drains queued operations, calls optional `shutdown`, and runs registered `onDispose` callbacks. Cleanup failure blocks re-enable until ABS restarts. These guarantees require plugin cooperation; raw timers/listeners must be registered for cleanup.
 
-### Testing & Documentation
-- ✅ Unit Tests (Manifest validation)
-- ✅ Test Plugins (Working, Broken, Invalid)
-- ✅ API Documentation (endpoints with examples)
-- ✅ Plugin Development Guide
-- ✅ Troubleshooting Guide
-- ✅ Verification Document (All 11 success criteria)
+See PHASE2_STATUS.md for current verification and PLUGIN_SYSTEM.md for the current developer contract. The original PHASE1_VERIFICATION.md is a historical report, not evidence that its listed checks ran.
 
-## Architecture
-
-```
-Server.init()
-  └─> PluginManager.init()
-        ├─> Load plugins from /metadata/plugins/
-        ├─> Validate each plugin manifest
-        ├─> Create/update database records
-        └─> Call plugin init() with PluginContext
-            (errors caught, logged, don't crash server)
-
-API Requests
-  └─> PluginController (admin-only)
-        ├─> GET /api/plugins/:id/config
-        ├─> POST /api/plugins/:id/action
-        └─> POST /api/plugins/:id/config
-            (all with error isolation)
-```
-
-## Key Design Decisions
-
-1. **Disabled by Default**: Requires `ALLOW_PLUGINS=1` for production safety
-2. **Full Error Isolation**: No plugin can crash the server
-3. **Admin-Only**: All plugin management is administrator-only
-4. **Filesystem Identity**: Directory name enforces unique, identifiable plugins
-5. **Comprehensive Logging**: All operations and errors are well-logged
-6. **Config Persistence**: Plugin configs saved in database
-
-## Files Modified
-
-- `server/Database.js` - Added pluginModel getter and model initialization
-- `server/Server.js` - Added PluginManager import and initialization with error handling
-- `server/routers/ApiRouter.js` - Added PluginController import and routes
-
-## Files Created
-
-- `server/models/Plugin.js` - Plugin database model
-- `server/managers/PluginManager.js` - Plugin orchestration (13KB, comprehensive)
-- `server/controllers/PluginController.js` - API endpoints
-- `server/migrations/v2.17.7-add-plugins-table.js` - Database schema
-- `test/server/managers/PluginManager.test.js` - Unit tests
-- Test plugins (example, broken, invalid) for validation
-- `PLUGIN_SYSTEM.md` - Complete developer documentation
-- `PHASE1_VERIFICATION.md` - Implementation checklist
-
-## Success Criteria (All Met)
-
-✅ 1. Plugins load from /metadata/plugins/ when ALLOW_PLUGINS=1
-✅ 2. Server starts normally when ALLOW_PLUGINS=0
-✅ 3. Server starts normally with empty plugins folder
-✅ 4. Plugin manifest is validated (UUID, version, directory name)
-✅ 5. Plugin init() called with correct context
-✅ 6. Plugin init errors caught and logged, don't crash server
-✅ 7. Plugin actions callable via API
-✅ 8. Plugin config saveable via API
-✅ 9. Missing plugins marked in database
-✅ 10. All existing tests still pass
-✅ 11. No plugin code runs if ALLOW_PLUGINS != 1
-
-## Build Status
-
-✅ TypeScript compilation successful (npm run build:server)
-✅ All plugin files have valid syntax
-✅ No compilation errors or warnings
-
-## Ready for Phase 2
-
-Phase 1 provides a solid, tested backend foundation for:
-- Web UI plugin management
-- Config UI generation
-- Socket.io event support
-- Plugin marketplace integration
-
-All backend APIs are stable and ready for frontend implementation.
-
-## Branch
-
-```
-feature/plugins-v2.37-phase1-backend
-```
-
-Created from: `origin/master` (v2.17.6)
-Migration added: v2.17.7
+The inherited v2.17.7 table migration remains a release-integration issue: existing modern databases skip that historical version. ABS model synchronization creates the new table, but a production merge needs a migration version matching the intended release and upgrade/downgrade testing.

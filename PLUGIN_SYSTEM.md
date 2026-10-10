@@ -1,383 +1,142 @@
-# AudioBookshelf Plugin System - Phase 1 Backend Documentation
+# Administrator-controlled plugin framework
 
-## Overview
+Plugins are trusted Node.js code running inside Audiobookshelf. This preview builds on the v2.37.1 backend and Nuxt client, with local release version `2.37.2-plugin-sdk.0`. New plugins should use the [SDK v1 developer guide](sdk/DEVELOPER_GUIDE.md) and [starter](examples/plugins/sdk-starter/README.md). Unversioned plugins retain the legacy context documented below. Phase 5 adds an opt-in process runtime for reviewed SDK plugins; see [runtime/operator reference](sdk/RUNTIME_PROTOCOL.md) and [security threat model](sdk/ISOLATION_THREAT_MODEL.md). Phase 6 adds administrator-reviewed local ZIP installation, updates, rollback and removal; see the [package guide](sdk/PACKAGE_MANAGEMENT.md). Public distribution, a marketplace, automatic downloads and a security sandbox remain separate milestones.
 
-The AudioBookshelf plugin system allows extending server functionality through loadable plugins. Phase 1 implements the backend infrastructure for plugin discovery, loading, initialization, and management.
+## Installation and first use
 
-## Features
+1. Set `ALLOW_PLUGINS=1` on the ABS server and restart it.
+2. Prefer Settings → Plugins → Install from ZIP for a reviewed managed package. For the legacy manual development workflow, copy a trusted plugin directory into `<metadata>/plugins/`. Each directory must contain `manifest.json` and `index.js`; the directory name must match the manifest name. Restart ABS after adding/removing/updating files.
+3. Sign in as an administrator or root user. Open Settings → Plugins.
+4. Newly discovered plugins are **disabled**. Enable one, then open Configure and save its settings.
+5. Open an item’s More menu to run the plugin’s declared actions.
+6. Disable the plugin before removing its files. Restart after removal; its stored record is shown as missing.
 
-### ✓ Plugin Discovery
-- Plugins are loaded from `/metadata/plugins/` directory
-- Supports development plugins via `DEV_PLUGINS_PATH` environment variable
-- Automatic directory scanning for plugin folders
+For local development, `DEV_PLUGINS_PATH` can point to an additional folder containing plugin directories. Duplicate IDs are rejected after the first discovered directory. No plugin code is executed by discovery or while the entire feature is disabled. Enabling executes `index.js`, including its top-level code. Keep top-level code free of side effects.
 
-### ✓ Manifest Validation
-- **UUID Validation**: Plugin IDs must be valid UUIDs
-- **Version Validation**: Plugin versions must follow semantic versioning
-- **Directory Naming**: Plugin directory name must match manifest name (ensures filesystem identifiability)
-- **Comprehensive Logging**: All validation errors are logged with details
-
-### ✓ Error Isolation
-- Plugin loading failures don't crash the server
-- Plugin initialization failures are caught and logged
-- Plugin action/config failures return errors without cascading
-- Server continues normally even if all plugins fail
-
-### ✓ Disabled by Default
-- Feature requires `ALLOW_PLUGINS=1` environment variable
-- No plugins load without explicit enablement
-- Suitable for production (disabled) and development (enabled)
-
-### ✓ Admin-Only Access
-- All plugin management endpoints require administrator privileges
-- Config retrieval, action execution, and config saving are admin-only
-- Security checks on all endpoints
-
-## Environment Variables
-
-```bash
-# Enable plugin system (default: disabled)
-ALLOW_PLUGINS=1
-
-# Optional: Path to development plugins directory
-DEV_PLUGINS_PATH=/path/to/dev/plugins
-```
-
-## Plugin Structure
-
-Each plugin is a directory containing:
-
-```
-example-plugin/
-├── manifest.json          # Plugin metadata (required)
-└── index.js              # Plugin code (required)
-```
-
-### manifest.json
+## Manifest
 
 ```json
 {
   "id": "550e8400-e29b-41d4-a716-446655440000",
   "name": "example-plugin",
   "version": "1.0.0",
-  "description": "Example plugin",
-  "extensions": []
-}
-```
-
-**Requirements:**
-- `id`: Valid UUID v4
-- `name`: Must match directory name exactly
-- `version`: Valid semantic version (e.g., "1.0.0")
-- Other fields: Optional
-
-### index.js
-
-```javascript
-/**
- * @param {PluginContext} context
- */
-async function init(context) {
-  context.Logger.info('[PluginName] Initialized')
-}
-
-/**
- * @param {PluginContext} context
- * @param {string} actionName
- * @param {string} target
- * @param {Object} data
- * @returns {Promise<Object>}
- */
-async function onAction(context, actionName, target, data) {
-  // Handle plugin action
-  return { success: true }
-}
-
-/**
- * @param {PluginContext} context
- * @param {Object} config
- * @returns {Promise<Object>}
- */
-async function onConfigSave(context, config) {
-  // Handle config save
-  return { success: true }
-}
-
-module.exports = {
-  init,           // Required
-  onAction,       // Optional
-  onConfigSave    // Optional
-}
-```
-
-### PluginContext
-
-Provided to plugins during initialization and method calls:
-
-```javascript
-{
-  Logger,              // Logger instance for plugin logging
-  Database,            // Database access (read/write)
-  SocketAuthority,     // WebSocket event emission
-  TaskManager,         // Long-running task management
-  pluginInstance,      // Plugin database model instance
-  ShareManager,        // Shared content management
-  RssFeedManager,      // RSS feed management
-  PodcastManager       // Podcast management
-}
-```
-
-## API Endpoints
-
-All endpoints require admin authentication.
-
-### GET /api/plugins/:id/config
-
-Retrieve plugin configuration.
-
-**Request:**
-```
-GET /api/plugins/550e8400-e29b-41d4-a716-446655440000/config
-```
-
-**Response:**
-```json
-{
-  "config": {}
-}
-```
-
-### POST /api/plugins/:id/action
-
-Execute plugin action.
-
-**Request:**
-```json
-{
-  "pluginAction": "actionName",
-  "target": "targetId",
-  "data": {}
-}
-```
-
-**Response:**
-```json
-{
-  "success": true,
-  "data": {}
-}
-```
-
-**Error Response:**
-```json
-{
-  "error": "Error message"
-}
-```
-
-### POST /api/plugins/:id/config
-
-Save plugin configuration.
-
-**Request:**
-```json
-{
+  "description": "A trusted local plugin",
   "config": {
-    "setting1": "value1"
+    "description": "Configure the plugin before using it.",
+    "formFields": [
+      { "name": "message", "label": "Message", "type": "text", "required": true }
+    ]
+  },
+  "extensions": [
+    {
+      "name": "inspect",
+      "label": "Inspect metadata",
+      "target": "item.detail.actions",
+      "mediaTypes": ["book"],
+      "restrictToAccountTypes": ["admin", "root"],
+      "prompt": { "message": "Inspect this audiobook?", "formFields": [] }
+    }
+  ]
+}
+```
+
+The ID must be a UUID; version must be valid semver. Extension names must be unique. Supported fields are text, password, URL, number and checkbox, with unique identifier names, labels and optional `required`, `default`, `placeholder`, `min`, `max`. Number and checkbox values are sent as numbers and booleans. Other inputs are strings. Browser constraints improve the form experience; plugins must validate configuration and prompt values themselves.
+
+The currently supported action target is `item.detail.actions`. `mediaTypes` and `restrictToAccountTypes` restrict actions in both the menu and backend. All plugin endpoints additionally require administrator/root access and the feature flag.
+
+## Developer callbacks
+
+```js
+exports.init = async (context) => {
+  const timer = setInterval(() => {}, 60000)
+  context.onDispose(() => clearInterval(timer))
+}
+
+exports.onConfigSave = async (context, config) => {
+  if (typeof config.message !== 'string' || !config.message.trim()) {
+    return { error: 'Message is required' }
   }
+  return { config: { message: config.message.trim() } }
+}
+
+exports.onAction = async (context, name, target, data) => {
+  return { message: context.pluginInstance.config.message }
 }
 ```
 
-**Response:**
-```json
-{
-  "success": true
-}
+`init(context)` is required and may be async. It runs on enable and on startup for previously enabled plugins. Configuration is available at `context.pluginInstance.config` and may initially be null. Defaults should be handled by the plugin; form defaults are applied in the browser.
+
+`onConfigSave(context, config)` is optional. Return `{ error: 'User-facing explanation' }` or `false` to reject; throw for unexpected failures. On success return `{ config: normalizedConfig }`, or `true`/undefined to accept the submitted configuration. **The manager owns persistence. Do not save the database record in this callback.** Configurations can only be saved while the plugin is enabled. Do not mutate runtime state on rejected saves.
+
+`onAction(context, actionName, target, data)` is optional. Return false or `{ error }` for failure; throw for unexpected failure. Return true/undefined for generic success, or `{ message, details: [{ label, value }] }` for a user-readable result in the dialog. `data` contains `entityId`, `entityType: 'libraryItem'`, `promptData`, and an authenticated `userId` supplied by the server. The server validates action/target, account restrictions, media type and access to the requested item. Never rely on a browser-provided actor ID.
+
+## Metadata and services
+
+For unversioned legacy plugins, context provides Logger, Database, SocketAuthority, TaskManager, ShareManager, RssFeedManager, PodcastManager, pluginInstance and onDispose. These expose ABS internals and are not the stable SDK v1 interface or a security boundary. The PodcastManager value is the module export (currently a class); prefer the metadata/database example for this milestone.
+
+For current audiobook metadata:
+
+```js
+const item = await context.Database.libraryItemModel.getExpandedById(data.entityId)
+if (!item || item.mediaType !== 'book') return { error: 'Audiobook unavailable' }
+const book = item.media
+// book.title, book.authors, book.narrators, book.series, book.isbn, book.asin, etc.
 ```
 
-**Error Response:**
-```json
-{
-  "error": "Error message"
-}
+See the separate advanced metadata example milestone for a complete installable implementation.
+
+## Enable/disable and cleanup
+
+Register cleanup immediately after allocating each resource, so partial initialization can be cleaned up too:
+
+```js
+const listener = () => {}
+emitter.on('event', listener)
+context.onDispose(() => emitter.off('event', listener))
+
+context.Database.models.book.addHook('afterSave', 'my-plugin-hook', listener)
+context.onDispose(() => context.Database.models.book.removeHook('afterSave', 'my-plugin-hook'))
 ```
 
-## Database Schema
+`shutdown(context)` is optional, awaited before disposal callbacks. Disposal callbacks run in reverse registration order, including after failed initialization. Cleanup continues through individual failures. Re-enable is blocked after failed cleanup until a process restart. A module remains in Node’s require cache: reset per-enable state in init rather than expecting top-level code to run again.
 
-### plugins table
+Callbacks, configuration saves and enable/disable transitions are serialized per plugin. Disable waits for earlier operations, prevents later actions, persists disabled intent, and releases registered resources. Graceful server shutdown cleans resources without clearing persisted enabled intent. This cannot stop code that blocks Node, waits forever, exhausts memory, or creates resources without registering cleanup.
 
-| Column | Type | Description |
-|--------|------|-------------|
-| id | UUID | Plugin identifier (primary key) |
-| name | STRING | Plugin name |
-| version | STRING | Plugin version |
-| isMissing | BOOLEAN | Whether plugin is missing or invalid |
-| config | JSON | Plugin configuration (persisted) |
-| extraData | JSON | Additional plugin data |
-| createdAt | DATE | Record creation timestamp |
-| updatedAt | DATE | Record update timestamp |
+## API
 
-## Plugin Lifecycle
+All routes require authenticated administrator/root access and `ALLOW_PLUGINS=1`.
 
-### 1. Discovery
-- Server scans `/metadata/plugins/` for directories
-- Each directory checked for `manifest.json` and `index.js`
-- DEV_PLUGINS_PATH also scanned if set
+| Method | Path | Response / body |
+|---|---|---|
+| GET | `/api/plugins` | `{ plugins: [{ id, manifest, status, error }] }` |
+| GET | `/api/plugins/:id/config` | `{ config }` |
+| POST | `/api/plugins/:id/config` | Body `{ config }`; success `{ success: true }` |
+| POST | `/api/plugins/:id/enabled` | Body `{ enabled: boolean }`; success `{ success: true }` |
+| POST | `/api/plugins/:id/action` | Body `{ pluginAction, target, data }`; success `{ success: true, data }` |
 
-### 2. Loading
-- Manifest JSON parsed and validated
-- UUID, version, and directory name validated
-- index.js required() into memory
-- init() function verified to exist
+Statuses: disabled, enabling, enabled, disabling, error, missing. Rejected callbacks/requests use 400 with `{ error }`; unauthorized users get 403, disabled feature/unknown plugins get 404, and unexpected controller failures get 500. Internal config and prompt values are not written to controller logs.
 
-### 3. Initialization
-- PluginManager calls init() with PluginContext
-- Errors are caught and logged
-- Server continues even if init fails
-- Database record created/updated
+## Verification
 
-### 4. Runtime
-- Plugin actions callable via API
-- Config saveable via API
-- Plugin failures don't affect server
+Use Node.js 24, matching the app runtime. Build the server before running tests. The plugin HTTP integration tests exercise the actual API router, manager, module callbacks and SQLite, with injected authentication. The browser check uses a real isolated ABS server, root login and real persisted metadata.
 
-### 5. Missing Plugins
-- If plugin directory removed, marked as missing in database
-- Database record retained for future reference
-- Config preserved if plugin reinstalled
-
-## Error Handling
-
-### Manifest Validation Errors
-Logged with clear messages identifying the issue:
-```
-[PluginManager] Manifest validation failed for plugin /path/to/plugin:
-  - Invalid plugin ID: "not-uuid" is not a valid UUID
+```sh
+npm run build:server
+npm test
+cd client
+npm ci
+npm run generate
+cd ..
+# Install playwright-core separately; point PLAYWRIGHT_MODULE_PATH at it if necessary.
+node test/browser/plugins.e2e.cjs
 ```
 
-### Plugin Loading Errors
-Logged with details about what failed:
-```
-[PluginManager] Error parsing manifest file for plugin /path/to/plugin: Unexpected token
-```
+Set `CHROME_PATH` if Chrome is not at `/opt/google/chrome/chrome`. The browser fixture requires ffmpeg and ffprobe at `/usr/bin`; it creates its own database, metadata and book fixtures in a temporary directory. It never uses a user's existing ABS database. Browser tests require permission to bind localhost and launch Chrome.
 
-### Plugin Initialization Errors
-Caught and logged without crashing server:
-```
-[PluginManager] Error initializing plugin "my-plugin": Database connection failed
-```
+## Optional sandbox execution (Phase 7)
 
-### API Errors
-Returned as JSON with error messages:
-```json
-{
-  "error": "Error executing action \"search\": Plugin not initialized"
-}
-```
+SDK v1 plugins may require `"runtime": "sandbox"`. The optional Docker backend verifies Linux kernel/resource restrictions, exposes only the authorized SDK gateway, and never falls back to a trusted runtime. Normal ABS needs no Docker. See [administrator setup](sdk/SANDBOX_ADMIN.md), [developer compatibility](sdk/SANDBOX_COMPATIBILITY.md), and [threat model](sdk/ISOLATION_THREAT_MODEL.md).
 
-## Development
+## Community registry preview (Phase 8)
 
-### Creating a Test Plugin
-
-```bash
-mkdir -p /metadata/plugins/my-test-plugin
-cat > /metadata/plugins/my-test-plugin/manifest.json << 'EOF'
-{
-  "id": "550e8400-e29b-41d4-a716-446655440000",
-  "name": "my-test-plugin",
-  "version": "1.0.0",
-  "description": "My test plugin"
-}
-EOF
-
-cat > /metadata/plugins/my-test-plugin/index.js << 'EOF'
-async function init(context) {
-  context.Logger.info('[MyTestPlugin] Initialized')
-}
-
-module.exports = { init }
-EOF
-```
-
-### Enable Plugin System
-
-```bash
-export ALLOW_PLUGINS=1
-npm start
-```
-
-Check logs for:
-```
-[Server] Experimental plugin support enabled
-[PluginManager] Plugin system initialized successfully
-```
-
-### Using DEV_PLUGINS_PATH
-
-```bash
-export ALLOW_PLUGINS=1
-export DEV_PLUGINS_PATH=/home/user/my-plugins
-npm start
-```
-
-Both `/metadata/plugins/` and `/home/user/my-plugins/` will be scanned.
-
-## Migration
-
-Run database migration via standard migration system:
-```
-Migration: v2.17.7-add-plugins-table
-```
-
-The migration:
-- Creates `plugins` table if not exists
-- Includes UUID primary key
-- Includes JSON columns for config storage
-- Includes timestamps
-
-## Troubleshooting
-
-### Plugin Not Loading
-1. Check directory name matches manifest `name` field exactly
-2. Verify UUID format: `550e8400-e29b-41d4-a716-446655440000`
-3. Verify semantic version format: `1.0.0`
-4. Check server logs for validation errors
-5. Verify file permissions on plugin directory
-
-### Plugin Actions Returning Errors
-1. Check plugin was initialized successfully (check logs)
-2. Verify action name in request matches plugin manifest
-3. Check plugin logs for specific error messages
-4. Verify required fields in request body
-
-### Server Not Loading Plugins
-1. Verify `ALLOW_PLUGINS=1` is set
-2. Check `/metadata/plugins/` directory exists and is readable
-3. Check server logs for plugin initialization messages
-4. Verify database migration has run
-
-## Implementation Notes
-
-- **Disabled by Default**: Plugins are completely disabled unless `ALLOW_PLUGINS=1`
-- **Error Isolation**: Plugin failures never crash the server
-- **Admin Only**: All plugin operations require administrator authentication
-- **Config Persistence**: Plugin config is stored in database
-- **Filesystem Identifiability**: Directory name must match manifest name
-- **Full Error Logging**: Comprehensive logging for debugging
-
-## Next Phase (Frontend Integration)
-
-Phase 2 will add:
-- Web UI for plugin management
-- Config UI generation from plugin manifest
-- Socket.io event support
-- Plugin marketplace/discovery
-
-## Related Files
-
-- Model: `server/models/Plugin.js`
-- Manager: `server/managers/PluginManager.js`
-- Controller: `server/controllers/PluginController.js`
-- Migration: `server/migrations/v2.17.7-add-plugins-table.js`
-- Tests: `test/server/managers/PluginManager.test.js`
-- Test Plugins: `test/server/managers/plugins/`
+An optional, unpublished GitHub registry adds administrator-only browsing, compatible update notifications and checksum-verified download inspection through the existing approval workflow. Community packages must declare the verified sandbox runtime; only Linux x64 is currently qualified. There is no default public feed or automatic installation/execution. See [administrator setup](sdk/REGISTRY_ADMIN.md), [format/examples](registry/README.md), [publishing](registry/PUBLISHING.md) and [moderation/security](registry/SECURITY.md).

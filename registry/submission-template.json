@@ -1,0 +1,33 @@
+{
+  "id": "23e32a40-c024-4f35-9c4a-35df1cb6fc49",
+  "name": "community-example",
+  "description": "Illustrative SDK v1 sandbox plugin. This is a submission template, not a published downloadable package.",
+  "publisher": {
+    "github": "example-publisher",
+    "displayName": "Example Publisher"
+  },
+  "repository": "example-publisher/community-example",
+  "documentation": "https://github.com/example-publisher/community-example/blob/main/README.md",
+  "status": "listed",
+  "versions": [
+    {
+      "version": "1.0.0",
+      "apiVersion": "1",
+      "absVersion": ">=2.37.1 <3",
+      "runtime": "sandbox",
+      "platforms": [
+        "linux-x64"
+      ],
+      "permissions": [
+        "items.read",
+        "metadata.read",
+        "storage.read",
+        "storage.write",
+        "ui.actions"
+      ],
+      "url": "https://github.com/example-publisher/community-example/releases/download/v1.0.0/plugin.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "status": "available"
+    }
+  ]
+}
