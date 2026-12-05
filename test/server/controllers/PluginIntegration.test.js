@@ -50,7 +50,13 @@ describe('Plugin HTTP integration', () => {
       req.user = req.headers['x-test-role'] === 'admin' ? admin : { id: 'user', type: 'user', isAdminOrUp: false }
       next()
     })
-    app.use('/api', new ApiRouter({ auth: { authRateLimiter: (req, res, next) => next() }, apiCacheManager: { middleware: (req, res, next) => next() } }).router)
+    app.use('/api', new ApiRouter({
+      auth: {
+        authRateLimiter: (req, res, next) => next(),
+        passwordChangeRateLimiter: (req, res, next) => next()
+      },
+      apiCacheManager: { middleware: (req, res, next) => next() }
+    }).router)
     server = app.listen(0, '127.0.0.1')
     await new Promise((resolve) => server.on('listening', resolve))
     baseUrl = `http://127.0.0.1:${server.address().port}`

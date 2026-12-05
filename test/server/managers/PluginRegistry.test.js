@@ -126,7 +126,13 @@ describe('Administrator registry API and transactional ZIP installer', function 
     temp = await fs.mkdtemp(Path.join(os.tmpdir(), 'abs-registry-test-')); global.MetadataPath = temp
     db = new Sequelize({ dialect: 'sqlite', storage: Path.join(temp, 'registry.sqlite'), logging: false }); Model.init(db); await db.sync(); Database.sequelize = db
     const app = express(); app.use(express.json()); app.use((req, res, next) => { req.user = req.headers['x-role'] === 'admin' ? admin : { id: 'reader', isAdminOrUp: false }; next() })
-    app.use('/api', new ApiRouter({ auth: { authRateLimiter: (req, res, next) => next() }, apiCacheManager: { middleware: (req, res, next) => next() } }).router)
+    app.use('/api', new ApiRouter({
+      auth: {
+        authRateLimiter: (req, res, next) => next(),
+        passwordChangeRateLimiter: (req, res, next) => next()
+      },
+      apiCacheManager: { middleware: (req, res, next) => next() }
+    }).router)
     server = app.listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve)); base = `http://127.0.0.1:${server.address().port}`
   })
   beforeEach(async () => {
