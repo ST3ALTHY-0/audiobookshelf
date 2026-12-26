@@ -2,6 +2,7 @@ const { Constants } = require('../plugins/constants')
 
 export const state = () => ({
   libraries: [],
+  readerPage: null,
   lastLoad: 0,
   listeners: [],
   currentLibraryId: null,
@@ -126,6 +127,7 @@ export const actions = {
           commit('setUserPlaylists', [])
         }
 
+        commit('setReaderPage', data.readerPage || null)
         commit('addUpdate', library)
         commit('setLibraryIssues', issues)
         commit('setLibraryFilterData', filterData)
@@ -167,6 +169,9 @@ export const actions = {
 }
 
 export const mutations = {
+  setReaderPage(state, page) {
+    state.readerPage = page
+  },
   setFolders(state, folders) {
     state.folders = folders
   },

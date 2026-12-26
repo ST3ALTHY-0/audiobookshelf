@@ -33,6 +33,8 @@
       </div>
     </div>
 
+    <plugins-reader-shelves v-if="page === 'series-books' && initialized" :key="seriesId" :library="currentLibraryId" page="series" :source="seriesId" />
+
     <widgets-cover-size-widget class="fixed right-4 z-50" :style="{ bottom: streamLibraryItem ? '181px' : '16px' }" />
   </div>
 </template>

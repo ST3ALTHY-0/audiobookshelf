@@ -421,6 +421,7 @@ class Server {
         '/audiobook/:id/edit',
         '/audiobook/:id/manage',
         '/library/:library',
+        '/library/:library/plugins/:slug',
         '/library/:library/search',
         '/library/:library/bookshelf/:id?',
         '/library/:library/authors',

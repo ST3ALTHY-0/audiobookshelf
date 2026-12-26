@@ -5,6 +5,7 @@
         <p v-if="isHomePage || isPodcastLibrary" class="text-sm">{{ $strings.ButtonHome }}</p>
         <span v-else class="material-symbols text-lg">home</span>
       </nuxt-link>
+      <plugins-reader-link mobile />
       <nuxt-link :to="`/library/${currentLibraryId}/bookshelf`" class="grow h-full flex justify-center items-center" :class="isLibraryPage ? 'bg-primary/80' : 'bg-primary/40'">
         <p v-if="isLibraryPage || isPodcastLibrary" class="text-sm">{{ $strings.ButtonLibrary }}</p>
         <span v-else class="material-symbols text-lg">import_contacts</span>

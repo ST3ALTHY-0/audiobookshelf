@@ -1,5 +1,6 @@
 <template>
   <div id="bookshelf" ref="wrapper" class="w-full max-w-full h-full overflow-y-scroll relative" :style="{ fontSize: sizeMultiplier + 'rem' }">
+    <plugins-reader-shelves v-if="!search && currentLibraryMediaType === 'book'" :key="currentLibraryId" :library="currentLibraryId" />
     <!-- Cover size widget -->
     <widgets-cover-size-widget class="fixed right-4 z-50" :style="{ bottom: streamLibraryItem ? '181px' : '16px' }" />
 

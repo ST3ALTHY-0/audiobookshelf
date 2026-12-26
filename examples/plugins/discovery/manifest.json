@@ -1,0 +1,33 @@
+{
+  "name": "discovery",
+  "id": "86303fcb-689a-41fc-a4c0-a675af216607",
+  "version": "1.1.0",
+  "readerShelves": true,
+  "readerPage": { "slug": "discover", "label": "Discover", "icon": "explore", "mediaType": "book" },
+  "description": "Personal library discovery and related series",
+  "config": {
+    "description": "Trusted local catalog index",
+    "formFields": [
+      { "type": "checkbox", "name": "booksFirst", "label": "Default to books first" },
+      { "type": "checkbox", "name": "homeDisabled", "label": "Hide home recommendations" },
+      { "type": "checkbox", "name": "bookDisabled", "label": "Hide book recommendations" },
+      { "type": "checkbox", "name": "seriesDisabled", "label": "Hide series recommendations" },
+      { "type": "checkbox", "name": "paused", "label": "Pause indexing" },
+      { "type": "number", "name": "limit", "label": "Results per shelf", "default": 10, "min": 1, "max": 24 },
+      { "type": "number", "name": "diversity", "label": "Default exploration", "default": 2, "min": 0, "max": 4 },
+      { "type": "number", "name": "hours", "label": "Rotation interval in hours", "default": 24, "min": 1, "max": 720 },
+      { "type": "text", "name": "provider", "label": "Optional ABS enrichment provider slug (sends title, author and identifiers)" },
+      { "type": "url", "name": "endpoint", "label": "Optional OpenAI-compatible base URL including /v1" },
+      { "type": "url", "name": "embeddingUrl", "label": "Optional embedding base URL including /v1" },
+      { "type": "text", "name": "embeddingModel", "label": "Optional embedding model" },
+      { "type": "text", "name": "model", "label": "Optional reranking model" },
+      { "name": "aiEnabled", "type": "checkbox", "label": "Enable optional AI capabilities" },
+      { "name": "catalogAI", "type": "checkbox", "label": "Send catalog keywords for library-wide embeddings" },
+      { "name": "catalogMetadata", "type": "checkbox", "label": "Look up missing descriptions across the entire catalog" },
+      { "name": "lookupSeconds", "type": "number", "label": "Minimum seconds between metadata requests", "default": 10, "min": 5, "max": 3600 },
+      { "name": "pauseMetadata", "type": "checkbox", "label": "Pause ABS metadata lookups" },
+      { "name": "batch", "type": "number", "label": "Embedding batch size", "default": 8, "min": 1, "max": 16 },
+      { "name": "timeout", "type": "number", "label": "AI timeout in milliseconds", "default": 8000, "min": 1000, "max": 60000 }
+    ]
+  }
+}

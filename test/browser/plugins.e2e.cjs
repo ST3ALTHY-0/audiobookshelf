@@ -13,13 +13,13 @@ async function main() {
   const errors = []
   try {
     const ready = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('ABS startup timed out; see /tmp/abs-plugin-browser-server.log')), 30000)
+      const timer = setTimeout(() => reject(new Error('ABS startup timed out; see /tmp/abs-plugin-browser-server.log')), process.env.DISCOVERY_SCALE ? 300000 : 30000)
       server.once('message', (data) => { clearTimeout(timer); resolve(data) })
       server.once('exit', (code) => { clearTimeout(timer); reject(new Error(`ABS exited with ${code}; see server log`)) })
     })
     const base = `http://127.0.0.1:${ready.port}/audiobookshelf`
     browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/opt/google/chrome/chrome', headless: true, args: ['--no-sandbox'] })
-    page = await browser.newPage()
+    page = await browser.newPage({ hasTouch: !!process.env.VERIFY_DISCOVERY })
     page.setDefaultTimeout(15000)
     page.on('pageerror', (error) => errors.push(error.message))
     await page.goto(`${base}/login`)
@@ -28,6 +28,11 @@ async function main() {
     await page.getByRole('button', { name: 'Submit', exact: true }).click()
     await page.waitForFunction(() => !!window.$nuxt?.$store.state.user.accessToken)
     await page.waitForURL((url) => !/\/login\/?$/.test(url.pathname))
+    if(process.env.VERIFY_DISCOVERY){
+      await require('../discovery/browser.cjs')(page,ready,base)
+      assert.deepStrictEqual(errors,[])
+      return
+    }
     if (process.env.VERIFY_PLUGINS_DISABLED === '1') {
       assert.strictEqual(ready.pluginsLoaded, 0)
       assert.strictEqual(await page.evaluate(() => window.$nuxt.$store.state.pluginsEnabled), false)

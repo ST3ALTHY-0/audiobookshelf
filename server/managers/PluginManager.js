@@ -70,6 +70,7 @@ class PluginManager {
       Database,
       SocketAuthority,
       TaskManager,
+      finder: require('../finders/BookFinder'),
       pluginInstance,
       ShareManager,
       RssFeedManager,
@@ -430,6 +431,7 @@ class PluginManager {
         plugin.shutdown = contents.shutdown
         plugin.onDisable = contents.onDisable
         plugin.onAction = contents.onAction
+        plugin.onShelves = plugin.manifest.readerShelves === true && !plugin.manifest.apiVersion ? contents.onShelves : null
         plugin.onConfigSave = contents.onConfigSave
         const result = await contents.init(this.getPluginContext(plugin.instance))
         if (result === false || result?.error) throw new Error(result?.error || 'Plugin initialization rejected')

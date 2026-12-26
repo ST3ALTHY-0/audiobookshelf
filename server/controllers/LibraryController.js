@@ -226,6 +226,7 @@ class LibraryController {
 
       return res.json({
         filterdata,
+        readerPage: require('../plugins/ReaderShelves').pageFor(req.library),
         issues: filterdata.numIssues,
         numUserPlaylists: await Database.playlistModel.getNumPlaylistsForUserAndLibrary(req.user.id, req.library.id),
         library: req.library.toOldJSON()
